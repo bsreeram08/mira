@@ -14,6 +14,9 @@ struct MainView: View {
                     HStack {
                         Label("Mira needs permission for windows and the mouse.", systemImage: "lock")
                         Spacer()
+                        Button("Show in Finder") {
+                            NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+                        }
                         Button("Allow…") { model.askForAccess() }
                     }
                 } footer: {

@@ -37,6 +37,7 @@ final class Model: ObservableObject {
 
     private let mouseControl = Mouse()
     private var accessTimer: Timer?
+    private var askedFromShortcut = false
     private var awake: IOPMAssertionID = 0
     private let store = Store()
     private let mover = Mover()
@@ -76,6 +77,10 @@ final class Model: ObservableObject {
     func askForAccess() {
         let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         _ = AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
+        // macOS often shows nothing after the first request, so open the right settings page as well.
+        let page = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+        let opened = NSWorkspace.shared.open(URL(string: page)!)
+        log("asked for access, settings opened: \(opened)")
     }
 
     func setOpensAtLogin(_ on: Bool) {
@@ -103,7 +108,11 @@ final class Model: ObservableObject {
         log("\(shortcut.move.rawValue) in \(app.localizedName ?? "?"): \(windowMessage ?? "moved")")
         if windowMessage != nil {
             NSSound.beep()
-            if !AXIsProcessTrusted() { askForAccess() }
+            // Once per run, so repeated presses don't keep bringing System Settings forward.
+            if !AXIsProcessTrusted(), !askedFromShortcut {
+                askedFromShortcut = true
+                askForAccess()
+            }
         }
     }
 
