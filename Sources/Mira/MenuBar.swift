@@ -22,6 +22,10 @@ final class MenuBar: NSObject, NSMenuDelegate {
             menu.delegate = self
             new.menu = menu
             item = new
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak new] in
+                let window = new?.button?.window
+                log("menu bar: icon at \(window?.frame ?? .zero), on screen \(window?.occlusionState.contains(.visible) ?? false)")
+            }
         } else if !visible, let old = item {
             NSStatusBar.system.removeStatusItem(old)
             item = nil
@@ -83,6 +87,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
             eye.move(to: NSPoint(x: 1, y: 8))
             eye.curve(to: NSPoint(x: 19, y: 8), controlPoint1: NSPoint(x: 5.5, y: 15.5), controlPoint2: NSPoint(x: 14.5, y: 15.5))
             eye.curve(to: NSPoint(x: 1, y: 8), controlPoint1: NSPoint(x: 14.5, y: 0.5), controlPoint2: NSPoint(x: 5.5, y: 0.5))
+            eye.close()
             eye.lineWidth = 1.5
             eye.lineJoinStyle = .round
             eye.stroke()
