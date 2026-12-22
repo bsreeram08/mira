@@ -171,6 +171,7 @@ struct MainView: View {
         }
         Section {
             Toggle("Keep this Mac awake", isOn: Binding(get: { model.keepsAwake }, set: model.setKeepsAwake))
+            Toggle("Show in the menu bar", isOn: $model.showsMenuBarIcon)
             Toggle("Open at login", isOn: Binding(get: { model.opensAtLogin }, set: model.setOpensAtLogin))
             HStack {
                 Text("Closing this window keeps Mira running.").foregroundStyle(.secondary)

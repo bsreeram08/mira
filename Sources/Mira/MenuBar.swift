@@ -1,0 +1,119 @@
+import AppKit
+import LayoutCore
+
+/// The menu bar icon, with the things worth reaching without opening the window.
+@MainActor
+final class MenuBar: NSObject, NSMenuDelegate {
+    private let model: Model
+    private let openWindow: () -> Void
+    private var item: NSStatusItem?
+
+    init(model: Model, openWindow: @escaping () -> Void) {
+        self.model = model
+        self.openWindow = openWindow
+    }
+
+    func show(_ visible: Bool) {
+        if visible, item == nil {
+            let new = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+            new.button?.image = Self.icon()
+            new.button?.setAccessibilityLabel("Mira")
+            let menu = NSMenu()
+            menu.delegate = self
+            new.menu = menu
+            item = new
+        } else if !visible, let old = item {
+            NSStatusBar.system.removeStatusItem(old)
+            item = nil
+        }
+    }
+
+    // Built each time it opens, so it always shows the current state.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        model.refresh()
+        model.readBattery()
+        menu.removeAllItems()
+
+        if !model.hasAccess {
+            menu.addItem(ActionItem("Allow Windows and Mouse…") { [model] in model.askForAccess() })
+            menu.addItem(.separator())
+        }
+        if let mouse = model.logitech, let battery = mouse.battery {
+            menu.addItem(NSMenuItem(title: "\(mouse.name): \(battery)%\(mouse.charging ? ", charging" : "")",
+                                    action: nil, keyEquivalent: ""))
+            menu.addItem(.separator())
+        }
+
+        menu.addItem(submenu("Window", Shortcut.all.map { shortcut in
+            ActionItem("\(shortcut.title)   \(model.modifiers)\(shortcut.label)") { [model] in model.move(shortcut.move) }
+        }))
+        var displays: [NSMenuItem] = model.layouts.map { name in ActionItem(name) { [model] in model.apply(name) } }
+        if !displays.isEmpty { displays.append(.separator()) }
+        displays += Side.allCases.map { side in
+            ActionItem("External Display: \(side.rawValue.capitalized)") { [model] in model.place(side) }
+        }
+        menu.addItem(submenu("Displays", displays))
+        menu.addItem(submenu("Sound Output", model.outputs.map { output in
+            ActionItem(output.name, on: output.id == model.output) { [model] in model.setOutput(output.id) }
+        }))
+        menu.addItem(.separator())
+
+        if let muted = model.micMuted {
+            menu.addItem(ActionItem("Mute Microphone", on: muted) { [model] in model.setMicMuted(!muted) })
+        }
+        menu.addItem(ActionItem("Keep Awake", on: model.keepsAwake) { [model] in model.setKeepsAwake(!model.keepsAwake) })
+        menu.addItem(.separator())
+        menu.addItem(ActionItem("Open Mira…") { [openWindow] in openWindow() })
+        menu.addItem(ActionItem("Quit Mira") { NSApp.terminate(nil) })
+    }
+
+    private func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
+        let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let menu = NSMenu(title: title)
+        items.forEach(menu.addItem)
+        parent.submenu = menu
+        return parent
+    }
+
+    /// The eye from the app icon, as a template so macOS colours it to suit the menu bar.
+    static func icon() -> NSImage {
+        let image = NSImage(size: NSSize(width: 20, height: 16), flipped: false) { _ in
+            NSColor.black.set()
+            let eye = NSBezierPath()
+            eye.move(to: NSPoint(x: 1, y: 8))
+            eye.curve(to: NSPoint(x: 19, y: 8), controlPoint1: NSPoint(x: 5.5, y: 15.5), controlPoint2: NSPoint(x: 14.5, y: 15.5))
+            eye.curve(to: NSPoint(x: 1, y: 8), controlPoint1: NSPoint(x: 14.5, y: 0.5), controlPoint2: NSPoint(x: 5.5, y: 0.5))
+            eye.lineWidth = 1.5
+            eye.lineJoinStyle = .round
+            eye.stroke()
+            let star = NSBezierPath()
+            let center = NSPoint(x: 10, y: 8)
+            for i in 0..<8 {
+                let angle = CGFloat(i) * .pi / 4, radius: CGFloat = i % 2 == 0 ? 4 : 1.5
+                let point = NSPoint(x: center.x + cos(angle) * radius, y: center.y + sin(angle) * radius)
+                if i == 0 { star.move(to: point) } else { star.line(to: point) }
+            }
+            star.close()
+            star.fill()
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+}
+
+/// A menu item that runs a closure.
+final class ActionItem: NSMenuItem {
+    private let run: () -> Void
+
+    init(_ title: String, on: Bool = false, run: @escaping () -> Void) {
+        self.run = run
+        super.init(title: title, action: #selector(chosen), keyEquivalent: "")
+        target = self
+        state = on ? .on : .off
+    }
+
+    required init(coder: NSCoder) { fatalError("not used") }
+
+    @objc private func chosen() { run() }
+}

@@ -1,11 +1,14 @@
 import AppKit
+import Combine
 import SwiftUI
 
-/// Mira runs in the background with no Dock or menu bar icon. Opening the app shows its window.
+/// Mira runs in the background with a menu bar icon that can be hidden. Opening the app shows its window.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let model = Model()
     private var window: NSWindow?
+    private lazy var menuBar = MenuBar(model: model) { [weak self] in self?.showWindow() }
+    private var iconSetting: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let event = NSAppleEventManager.shared().currentAppleEvent
@@ -13,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             && event?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue
                 == OSType(keyAELaunchedAsLogInItem)
         model.start()
+        iconSetting = model.$showsMenuBarIcon.sink { [weak self] in self?.menuBar.show($0) }
         if !atLogin { showWindow() }
     }
 

@@ -20,6 +20,11 @@ final class Model: ObservableObject {
         }
     }
 
+    /// On unless it has been turned off.
+    @Published var showsMenuBarIcon = UserDefaults.standard.object(forKey: "showsMenuBarIcon") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showsMenuBarIcon, forKey: "showsMenuBarIcon") }
+    }
+
     @Published var mouse = Model.savedMouse() {
         didSet {
             UserDefaults.standard.set(try? JSONEncoder().encode(mouse), forKey: "mouse")
@@ -108,7 +113,7 @@ final class Model: ObservableObject {
 
     private func pressed(_ shortcut: Shortcut) { move(shortcut.move) }
 
-    private func move(_ move: WindowMove) {
+    func move(_ move: WindowMove) {
         guard let app = NSWorkspace.shared.frontmostApplication else { return }
         // Try even if the overall check says no: access can be limited to chosen apps.
         windowMessage = mover.perform(move, pid: app.processIdentifier)

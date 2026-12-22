@@ -3,7 +3,8 @@
 # Mira
 
 One small Mac app for the everyday things I want from my Mac: moving windows, mouse buttons, displays and sound.
-It runs in the background, starts at login, and has no Dock or menu bar icon. Open the app to see its window.
+It runs in the background and starts at login. Its menu bar icon has the everyday controls and opens the window with
+everything else. You can hide the icon under General; open the app again to see the window.
 
 ## Install
 
