@@ -12,12 +12,12 @@ struct MainView: View {
             if !model.hasAccess {
                 Section {
                     HStack {
-                        Label("Mira needs permission to move windows.", systemImage: "lock")
+                        Label("Mira needs permission for windows and the mouse.", systemImage: "lock")
                         Spacer()
                         Button("Allow…") { model.askForAccess() }
                     }
                 } footer: {
-                    Text("Arranging displays works without it.")
+                    Text("Everything else works without it. The mouse needs Override System Protections, not Choose Apps.")
                 }
             }
 
@@ -40,6 +40,16 @@ struct MainView: View {
                 Text("Windows")
             } footer: {
                 if let message = model.windowMessage { Text(message) }
+            }
+
+            Section {
+                Picker("Back side button", selection: $model.mouse.button4) { sideActions }
+                Picker("Front side button", selection: $model.mouse.button5) { sideActions }
+                Toggle("Reverse the mouse wheel, not the trackpad", isOn: $model.mouse.reverseWheel)
+            } header: {
+                Text("Mouse")
+            } footer: {
+                if let button = model.lastButton { Text("Mouse button \(button + 1) was pressed but not handled.") }
             }
 
             Section {
@@ -75,7 +85,21 @@ struct MainView: View {
             }
             .disabled(model.busy)
 
+            Section {
+                Picker("Output", selection: Binding(get: { model.output }, set: model.setOutput)) {
+                    ForEach(model.outputs) { Text($0.name).tag($0.id) }
+                }
+                if let muted = model.micMuted {
+                    Toggle("Mute microphone", isOn: Binding(get: { muted }, set: model.setMicMuted))
+                }
+            } header: {
+                Text("Sound")
+            } footer: {
+                if let message = model.soundMessage { Text(message) }
+            }
+
             Section("General") {
+                Toggle("Keep this Mac awake", isOn: Binding(get: { model.keepsAwake }, set: model.setKeepsAwake))
                 Toggle("Open at login", isOn: Binding(get: { model.opensAtLogin }, set: model.setOpensAtLogin))
                 HStack {
                     Text("Closing this window keeps Mira running.").foregroundStyle(.secondary)
@@ -88,6 +112,10 @@ struct MainView: View {
         .formStyle(.grouped)
         .frame(width: 520, height: 680)
         .onReceive(clock) { _ in model.refresh() }
+    }
+
+    private var sideActions: some View {
+        ForEach(SideAction.allCases, id: \.self) { Text($0.title).tag($0) }
     }
 
     private func save() {

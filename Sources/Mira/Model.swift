@@ -1,5 +1,7 @@
 import AppKit
 import ApplicationServices
+import CoreAudio
+import IOKit.pwr_mgt
 import LayoutCore
 import ServiceManagement
 
@@ -18,6 +20,24 @@ final class Model: ObservableObject {
         }
     }
 
+    @Published var mouse = Model.savedMouse() {
+        didSet {
+            UserDefaults.standard.set(mouse.button4.rawValue, forKey: "button4")
+            UserDefaults.standard.set(mouse.button5.rawValue, forKey: "button5")
+            UserDefaults.standard.set(mouse.reverseWheel, forKey: "reverseWheel")
+            mouseControl.update(mouse)
+        }
+    }
+    @Published var lastButton: Int?
+    @Published var outputs: [AudioOutput] = []
+    @Published var output: AudioDeviceID = 0
+    @Published var micMuted: Bool?
+    @Published var soundMessage: String?
+    @Published var keepsAwake = false
+
+    private let mouseControl = Mouse()
+    private var accessTimer: Timer?
+    private var awake: IOPMAssertionID = 0
     private let store = Store()
     private let mover = Mover()
     private lazy var shortcuts = ShortcutCenter { [weak self] shortcut in
@@ -28,6 +48,7 @@ final class Model: ObservableObject {
 
     func start() {
         registerShortcuts()
+        startMouse()
         if !UserDefaults.standard.bool(forKey: "didFirstRun") {
             UserDefaults.standard.set(true, forKey: "didFirstRun")
             setOpensAtLogin(true)
@@ -44,6 +65,10 @@ final class Model: ObservableObject {
         }
         let login = SMAppService.mainApp.status == .enabled
         if login != opensAtLogin { opensAtLogin = login }
+        let devices = Sound.outputs(), current = Sound.currentOutput(), muted = Sound.microphoneMuted()
+        if devices != outputs { outputs = devices }
+        if current != output { output = current }
+        if muted != micMuted { micMuted = muted }
         let names = store.names()
         if names != layouts { layouts = names }
     }
@@ -79,6 +104,60 @@ final class Model: ObservableObject {
         if windowMessage != nil {
             NSSound.beep()
             if !AXIsProcessTrusted() { askForAccess() }
+        }
+    }
+
+    // MARK: Mouse
+
+    private static func savedMouse() -> MouseSettings {
+        let defaults = UserDefaults.standard
+        var saved = MouseSettings()
+        saved.button4 = defaults.string(forKey: "button4").flatMap(SideAction.init) ?? saved.button4
+        saved.button5 = defaults.string(forKey: "button5").flatMap(SideAction.init) ?? saved.button5
+        saved.reverseWheel = defaults.bool(forKey: "reverseWheel")
+        return saved
+    }
+
+    private func startMouse() {
+        mouseControl.watch { [weak self] button in
+            MainActor.assumeIsolated {
+                self?.lastButton = button
+                log("mouse: button \(button + 1) pressed, not handled by Mira")
+            }
+        }
+        mouseControl.update(mouse)
+        guard !mouseControl.isRunning else { return }
+        // Pick the buttons up as soon as permission is given, without a restart.
+        accessTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self, AXIsProcessTrusted() else { return }
+                self.mouseControl.startIfNeeded()
+                if self.mouseControl.isRunning { timer.invalidate() }
+            }
+        }
+    }
+
+    // MARK: Sound and energy
+
+    func setOutput(_ id: AudioDeviceID) {
+        soundMessage = Sound.setOutput(id) ? nil : "Couldn't switch to that output."
+        refresh()
+    }
+
+    func setMicMuted(_ muted: Bool) {
+        soundMessage = Sound.setMicrophoneMuted(muted) ? nil : "The microphone didn't confirm the change."
+        refresh()
+    }
+
+    func setKeepsAwake(_ on: Bool) {
+        if on, !keepsAwake {
+            keepsAwake = IOPMAssertionCreateWithName(kIOPMAssertPreventUserIdleDisplaySleep as CFString,
+                                                     IOPMAssertionLevel(kIOPMAssertionLevelOn),
+                                                     "Mira is keeping the Mac awake" as CFString,
+                                                     &awake) == kIOReturnSuccess
+        } else if !on, keepsAwake {
+            IOPMAssertionRelease(awake)
+            keepsAwake = false
         }
     }
 

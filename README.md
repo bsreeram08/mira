@@ -1,6 +1,6 @@
 # Mira
 
-One small Mac app for the everyday things I want from my Mac: moving windows and arranging displays.
+One small Mac app for the everyday things I want from my Mac: moving windows, mouse buttons, displays and sound.
 It runs in the background, starts at login, and has no Dock or menu bar icon. Open the app to see its window.
 
 ## Install
@@ -26,6 +26,17 @@ Mira's window has a switch to use `⇧⌘` instead. That takes over text selecti
 
 Moving other apps' windows needs permission. On macOS 27.3 and later it is under System Settings → Privacy &
 Security → System & App Protection Override; on earlier versions it is under Accessibility.
+
+## Mouse
+
+The two side buttons go back and forward (`⌘[` and `⌘]`), or open Mission Control. The wheel can be reversed without
+changing the trackpad. This needs the same permission as windows; on macOS 27.3 and later choose
+**Override System Protections**, because **Choose Apps** doesn't cover mouse events.
+
+## Sound and energy
+
+Switch the sound output, mute the microphone (if it has a mute switch), and keep the Mac awake until you turn it off
+or quit Mira. No permission needed.
 
 ## Displays
 
