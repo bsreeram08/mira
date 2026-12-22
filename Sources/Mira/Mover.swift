@@ -19,7 +19,12 @@ final class Mover {
         let name = NSRunningApplication(processIdentifier: pid)?.localizedName ?? "This app"
 
         guard let window = element(app, kAXFocusedWindowAttribute) ?? element(app, kAXMainWindowAttribute) else {
-            return "\(name) has no window that can be moved, or access to it isn't allowed."
+            var ignored: CFTypeRef?
+            let error = AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &ignored)
+            log("couldn't get \(name)'s window: AXError \(error.rawValue)")
+            return error == .apiDisabled || !AXIsProcessTrusted()
+                ? "macOS hasn't allowed Mira to move \(name)'s windows."
+                : "\(name) has no window that can be moved."
         }
         if flag(window, "AXFullScreen") == true {
             // A window in its own full-screen Space can't be moved, so bring it back out first.

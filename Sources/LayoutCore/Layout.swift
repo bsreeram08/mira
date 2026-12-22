@@ -60,7 +60,7 @@ func pair(_ screens: [Screen]) throws -> (builtin: Screen, external: Screen) {
           let external = screens.first(where: { !$0.builtin })
     else {
         throw LayoutError("This needs the built-in display and exactly one external display. "
-            + "For other setups, arrange them in System Settings and use 'save'.")
+            + "For other setups, arrange them in System Settings and save them as a layout.")
     }
     return (builtin, external)
 }
@@ -70,7 +70,7 @@ func pair(_ screens: [Screen]) throws -> (builtin: Screen, external: Screen) {
 public func place(_ screens: [Screen], _ side: Side) throws -> [Screen] {
     var (builtin, external) = try pair(screens)
     guard builtin.rotation == 0, external.rotation == 0 else {
-        throw LayoutError("'place' doesn't support rotated displays. Arrange them in System Settings and use 'save'.")
+        throw LayoutError("Rotated displays can't be placed automatically. Arrange them in System Settings and save them as a layout.")
     }
     let main: Which = external.isMain ? .external : .builtin
     builtin.x = 0

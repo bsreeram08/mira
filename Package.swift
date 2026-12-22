@@ -2,12 +2,11 @@
 import PackageDescription
 
 let package = Package(
-    name: "display-layouts",
+    name: "Mira",
     platforms: [.macOS(.v13)],
     targets: [
         .target(name: "LayoutCore"),
-        .executableTarget(name: "display-layouts", dependencies: ["LayoutCore"]),
-        .executableTarget(name: "WindowMover", dependencies: ["LayoutCore"]),
+        .executableTarget(name: "Mira", dependencies: ["LayoutCore"]),
         .testTarget(name: "LayoutCoreTests", dependencies: ["LayoutCore"]),
     ]
 )

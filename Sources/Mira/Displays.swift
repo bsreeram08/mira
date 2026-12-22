@@ -48,7 +48,7 @@ private func findMode(_ wanted: Mode, on id: CGDirectDisplayID) throws -> CGDisp
     return mode
 }
 
-func apply(_ layout: [Screen]) throws {
+func applyLayout(_ layout: [Screen]) throws {
     let connected = try connectedDisplays()
     try check(layout, against: connected.map(\.screen))
 
@@ -85,5 +85,5 @@ func apply(_ layout: [Screen]) throws {
         }) { return }
         usleep(100_000)
     }
-    throw LayoutError("macOS changed the layout after it was applied. Run 'display-layouts show' to see the result.")
+    throw LayoutError("macOS changed the layout after it was applied. Check it in System Settings.")
 }

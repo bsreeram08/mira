@@ -3,11 +3,11 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleIdentifier</key>
-	<string>in.sreerams.window-mover</string>
+	<string>in.sreerams.mira</string>
 	<key>CFBundleName</key>
-	<string>Window Mover</string>
+	<string>Mira</string>
 	<key>CFBundleExecutable</key>
-	<string>WindowMover</string>
+	<string>Mira</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
