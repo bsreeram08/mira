@@ -4,7 +4,7 @@ import LayoutCore
 /// Saved display arrangements, one JSON file each.
 struct Store {
     private let folder = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent(".config/display-layouts/layouts")
+        .appendingPathComponent(".config/mira/layouts")
 
     private func file(_ name: String) -> URL { folder.appendingPathComponent("\(name).json") }
 
