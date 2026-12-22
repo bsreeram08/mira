@@ -77,7 +77,7 @@ needs no permission.
 - Mirrored displays, and identical displays that report the same serial number, are not supported.
 - Rotation is checked but not changed.
 
-Layouts are kept in `~/.config/display-layouts/layouts`.
+Layouts are kept in `~/.config/mira/layouts`.
 
 ## Something not working?
 
