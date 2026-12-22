@@ -22,12 +22,12 @@ final class Model: ObservableObject {
 
     @Published var mouse = Model.savedMouse() {
         didSet {
-            UserDefaults.standard.set(mouse.button4.rawValue, forKey: "button4")
-            UserDefaults.standard.set(mouse.button5.rawValue, forKey: "button5")
-            UserDefaults.standard.set(mouse.reverseWheel, forKey: "reverseWheel")
+            UserDefaults.standard.set(try? JSONEncoder().encode(mouse), forKey: "mouse")
             mouseControl.update(mouse)
+            logitechControl.update(mouse)
         }
     }
+    @Published var logitech: LogitechState?
     @Published var lastButton: Int?
     @Published var outputs: [AudioOutput] = []
     @Published var output: AudioDeviceID = 0
@@ -35,7 +35,12 @@ final class Model: ObservableObject {
     @Published var soundMessage: String?
     @Published var keepsAwake = false
 
-    private let mouseControl = Mouse()
+    private lazy var mouseControl = Mouse(act: { [weak self] action in
+        MainActor.assumeIsolated { self?.act(action) }
+    }, turn: { turnThumbWheel($0, forward: $1) })
+    private lazy var logitechControl = Logitech { [weak self] event in
+        DispatchQueue.main.async { self?.handle(event) }
+    }
     private var accessTimer: Timer?
     private var askedFromShortcut = false
     private var awake: IOPMAssertionID = 0
@@ -101,11 +106,13 @@ final class Model: ObservableObject {
         log("\(Shortcut.all.count - failed.count) of \(Shortcut.all.count) shortcuts registered")
     }
 
-    private func pressed(_ shortcut: Shortcut) {
+    private func pressed(_ shortcut: Shortcut) { move(shortcut.move) }
+
+    private func move(_ move: WindowMove) {
         guard let app = NSWorkspace.shared.frontmostApplication else { return }
         // Try even if the overall check says no: access can be limited to chosen apps.
-        windowMessage = mover.perform(shortcut.move, pid: app.processIdentifier)
-        log("\(shortcut.move.rawValue) in \(app.localizedName ?? "?"): \(windowMessage ?? "moved")")
+        windowMessage = mover.perform(move, pid: app.processIdentifier)
+        log("\(move.rawValue) in \(app.localizedName ?? "?"): \(windowMessage ?? "moved")")
         if windowMessage != nil {
             NSSound.beep()
             // Once per run, so repeated presses don't keep bringing System Settings forward.
@@ -119,13 +126,27 @@ final class Model: ObservableObject {
     // MARK: Mouse
 
     private static func savedMouse() -> MouseSettings {
-        let defaults = UserDefaults.standard
-        var saved = MouseSettings()
-        saved.button4 = defaults.string(forKey: "button4").flatMap(SideAction.init) ?? saved.button4
-        saved.button5 = defaults.string(forKey: "button5").flatMap(SideAction.init) ?? saved.button5
-        saved.reverseWheel = defaults.bool(forKey: "reverseWheel")
-        return saved
+        UserDefaults.standard.data(forKey: "mouse")
+            .flatMap { try? JSONDecoder().decode(MouseSettings.self, from: $0) } ?? MouseSettings()
     }
+
+    private func act(_ action: MouseAction) {
+        switch action {
+        case .windowLeft: move(.left)
+        case .windowRight: move(.right)
+        case .windowFill: move(.fill)
+        default: carryOut(action)
+        }
+    }
+
+    private func handle(_ event: Logitech.Event) {
+        switch event {
+        case .state(let state): logitech = state
+        case .action(let action): act(action)
+        }
+    }
+
+    func readBattery() { logitechControl.readBattery() }
 
     private func startMouse() {
         mouseControl.watch { [weak self] button in
@@ -135,13 +156,16 @@ final class Model: ObservableObject {
             }
         }
         mouseControl.update(mouse)
-        guard !mouseControl.isRunning else { return }
+        logitechControl.update(mouse)
+        // Opening the mouse before permission is given would fail and not be retried.
+        if AXIsProcessTrusted() { return logitechControl.start() }
         // Pick the buttons up as soon as permission is given, without a restart.
         accessTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
                 guard let self, AXIsProcessTrusted() else { return }
                 self.mouseControl.startIfNeeded()
-                if self.mouseControl.isRunning { timer.invalidate() }
+                self.logitechControl.start()
+                timer.invalidate()
             }
         }
     }

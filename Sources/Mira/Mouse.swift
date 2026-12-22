@@ -1,17 +1,25 @@
 import AppKit
 import LayoutCore
 
-/// Handles the mouse's side buttons and wheel. Changing mouse events needs the same permission as moving windows.
+/// Handles any mouse's side buttons and wheel. Changing mouse events needs the same permission as moving windows.
 final class Mouse {
     private let lock = NSLock()
     private var settings = MouseSettings()
     private var tap: CFMachPort?
-    private var source: CFRunLoopSource?
     private var loop: CFRunLoop?
     private var monitor: Any?
+    private var thumb = StepCounter()
+    private let act: (MouseAction) -> Void
+    private let turn: (ThumbWheelUse, Bool) -> Void
     var isRunning: Bool { tap != nil }
 
-    /// Reports each extra button press. macOS lets apps see mouse clicks without permission, so this shows
+    /// Both are called on the main thread. `turn` gets one call per thumb wheel step, with true for forward.
+    init(act: @escaping (MouseAction) -> Void, turn: @escaping (ThumbWheelUse, Bool) -> Void) {
+        self.act = act
+        self.turn = turn
+    }
+
+    /// Reports each extra button press that Mira didn't handle. This works without permission, so it shows
     /// whether the buttons reach the Mac at all.
     func watch(_ report: @escaping (Int) -> Void) {
         monitor = NSEvent.addGlobalMonitorForEvents(matching: .otherMouseDown) { report($0.buttonNumber) }
@@ -22,18 +30,18 @@ final class Mouse {
             defer { settings = new }
             return settings
         }
-        if old.reverseWheel != new.reverseWheel { stop() }
+        if old.changesScrolling != new.changesScrolling { stop() }
         startIfNeeded()
     }
 
     func startIfNeeded() {
         guard tap == nil else { return }
         let wanted = lock.withLock { settings }
-        guard wanted.button4 != .none || wanted.button5 != .none || wanted.reverseWheel else { return }
+        guard wanted[.back] != .none || wanted[.forward] != .none || wanted.changesScrolling else { return }
 
         // Only ask for wheel events when they're needed, so scrolling isn't touched otherwise.
         var types: [CGEventType] = [.otherMouseDown, .otherMouseUp]
-        if wanted.reverseWheel { types.append(.scrollWheel) }
+        if wanted.changesScrolling { types.append(.scrollWheel) }
         let mask = types.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
         guard let new = CGEvent.tapCreate(tap: .cghidEventTap, place: .headInsertEventTap, options: .defaultTap,
                                           eventsOfInterest: mask, callback: { _, type, event, context in
@@ -41,12 +49,11 @@ final class Mouse {
         }, userInfo: Unmanaged.passUnretained(self).toOpaque()) else { return }
         tap = new
         let source = CFMachPortCreateRunLoopSource(nil, new, 0)!
-        self.source = source
 
         // Its own thread, so a slow app being moved never makes the mouse lag.
         let ready = DispatchSemaphore(value: 0)
-        let thread = Thread { [weak self] in
-            self?.loop = CFRunLoopGetCurrent()
+        let thread = Thread { [unowned self] in
+            loop = CFRunLoopGetCurrent()
             CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
             ready.signal()
             CFRunLoopRun()
@@ -63,7 +70,6 @@ final class Mouse {
         CFMachPortInvalidate(tap)
         if let loop { CFRunLoopStop(loop) }
         self.tap = nil
-        source = nil
         loop = nil
     }
 
@@ -74,34 +80,24 @@ final class Mouse {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             return pass
         case .scrollWheel:
-            reverseWheel(event)
-            return pass
+            let wanted = lock.withLock { settings }
+            guard let turned = adjustWheel(event, wanted) else { return pass }
+            let steps = thumb.add(turned, size: 3)
+            if steps != 0 {
+                DispatchQueue.main.async { for _ in 0..<abs(steps) { self.turn(wanted.thumbWheel, steps > 0) } }
+            }
+            return nil
         case .otherMouseDown, .otherMouseUp:
-            let action = lock.withLock { settings }.action(for: event.getIntegerValueField(.mouseEventButtonNumber))
+            let button = event.getIntegerValueField(.mouseEventButtonNumber)
+            let action = lock.withLock { settings }.action(forButton: button)
             guard action != .none else { return pass }
-            if type == .otherMouseDown { DispatchQueue.main.async { Self.perform(action) } }
+            if type == .otherMouseDown {
+                log("mouse: button \(button + 1) -> \(action.rawValue)")
+                DispatchQueue.main.async { self.act(action) }
+            }
             return nil
         default:
             return pass
-        }
-    }
-
-    private static func perform(_ action: SideAction) {
-        log("mouse: \(action.rawValue)")
-        switch action {
-        case .back: press(33)    // ⌘[
-        case .forward: press(30) // ⌘]
-        case .missionControl:
-            NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Mission Control.app"))
-        case .none: break
-        }
-    }
-
-    private static func press(_ code: CGKeyCode) {
-        for down in [true, false] {
-            let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
-            event?.flags = .maskCommand
-            event?.post(tap: .cghidEventTap)
         }
     }
 }

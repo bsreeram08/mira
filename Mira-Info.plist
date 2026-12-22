@@ -8,6 +8,8 @@
 	<string>Mira</string>
 	<key>CFBundleExecutable</key>
 	<string>Mira</string>
+	<key>CFBundleIconFile</key>
+	<string>Mira</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

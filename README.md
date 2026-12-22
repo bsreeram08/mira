@@ -1,3 +1,5 @@
+<img src="Resources/icon.png" width="128" alt="">
+
 # Mira
 
 One small Mac app for the everyday things I want from my Mac: moving windows, mouse buttons, displays and sound.
@@ -29,9 +31,23 @@ Security → System & App Protection Override; on earlier versions it is under A
 
 ## Mouse
 
-The two side buttons go back and forward (`⌘[` and `⌘]`), or open Mission Control. The wheel can be reversed without
-changing the trackpad. This needs the same permission as windows; on macOS 27.3 and later choose
-**Override System Protections**, because **Choose Apps** doesn't cover mouse events.
+Any mouse: choose what the two side buttons and the thumb wheel do, and reverse either wheel without changing the
+trackpad.
+
+Logitech mice connected by Bluetooth, without Logitech's software (tried with an MX Master 2S):
+
+- battery level
+- pointer speed
+- main wheel: clicks, spins freely, or switches by itself, and how fast it must turn to switch
+- the thumb button, with a separate action for pressing it and for holding it and moving in each direction
+- the button behind the wheel
+
+Buttons can go back and forward, open Mission Control, switch Spaces, move windows, control sound, copy, paste and more.
+Quit Logi Options+ first if you have it, because both apps would control the same buttons. Logitech's USB receivers,
+Flow and per-app settings are not supported.
+
+This needs the same permission as windows; on macOS 27.3 and later choose **Override System Protections**, because
+**Choose Apps** doesn't cover mouse events.
 
 ## Sound and energy
 
@@ -52,10 +68,15 @@ Layouts are kept in `~/.config/display-layouts/layouts`.
 
 ## Something not working?
 
-Mira writes what each shortcut did to `~/Library/Logs/Mira.log`.
+Mira writes what each shortcut and mouse button did to `~/Library/Logs/Mira.log`. The log stays on your Mac: Mira has no
+networking code.
 
 ## Tests
 
 ```
 swift test
 ```
+
+## License
+
+MIT, see [LICENSE](LICENSE).

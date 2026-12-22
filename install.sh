@@ -7,7 +7,8 @@ swift build -c release --product Mira
 bin="$(swift build -c release --show-bin-path)"
 
 app=".build/Mira.app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp Resources/Mira.icns "$app/Contents/Resources/Mira.icns"
 cp "$bin/Mira" "$app/Contents/MacOS/Mira"
 cp Mira-Info.plist "$app/Contents/Info.plist"
 
