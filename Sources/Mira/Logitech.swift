@@ -26,8 +26,10 @@ final class Logitech {
     private enum Feature: UInt16, CaseIterable {
         case battery = 0x1000, buttons = 0x1B04, smartShift = 0x2110, pointer = 0x2201
     }
-    private static let gestureButton: UInt16 = 0xC3, wheelButton: UInt16 = 0xC4
-    private static let replyMode = CFRunLoopMode("in.sreerams.mira.hid-reply" as CFString)
+    /// The mouse's own numbers for its buttons.
+    private static let gestureButton: UInt16 = 0xC3
+    private static let plainButtons: [UInt16: MouseInput] = [0x53: .back, 0x56: .forward, 0xC4: .wheelButton]
+    private static let mode = CFRunLoopMode("in.sreerams.mira.hid" as CFString)
 
     private let report: (Event) -> Void
     private var loop: CFRunLoop!
@@ -39,7 +41,10 @@ final class Logitech {
     private var settings = MouseSettings()
     private var state = LogitechState()
     private var gesture = GestureTracker()
-    private var wheelButtonDown = false
+    private var buttons: Set<UInt16> = [] // that can be handed to us
+    private var held: Set<UInt16> = []
+    private let queueLock = NSLock()
+    private var queue: [() -> Void] = []
 
     /// `report` is called on the background thread.
     init(report: @escaping (Event) -> Void) {
@@ -47,11 +52,14 @@ final class Logitech {
         let ready = DispatchSemaphore(value: 0)
         let thread = Thread { [unowned self] in
             loop = CFRunLoopGetCurrent()
-            // Keeps the loop alive while no mouse is connected.
+            // Keeps the loop from returning at once while no mouse is connected.
             let idle = CFRunLoopTimerCreateWithHandler(nil, CFAbsoluteTimeGetCurrent() + 3600, 3600, 0, 0) { _ in }
-            CFRunLoopAddTimer(loop, idle, .defaultMode)
+            CFRunLoopAddTimer(loop, idle, Self.mode)
             ready.signal()
-            CFRunLoopRun()
+            while true {
+                while let work = queueLock.withLock({ queue.isEmpty ? nil : queue.removeFirst() }) { work() }
+                CFRunLoopRunInMode(Self.mode, 3600, false)
+            }
         }
         thread.name = "Logitech"
         thread.start()
@@ -59,7 +67,10 @@ final class Logitech {
     }
 
     private func onThread(_ work: @escaping () -> Void) {
-        CFRunLoopPerformBlock(loop, CFRunLoopMode.defaultMode.rawValue, work)
+        // Work waits in our own queue rather than the run loop's, because `ask` also runs the loop and work must
+        // not start in the middle of it.
+        queueLock.withLock { queue.append(work) }
+        CFRunLoopPerformBlock(loop, Self.mode.rawValue) { CFRunLoopStop(CFRunLoopGetCurrent()) }
         CFRunLoopWakeUp(loop)
     }
 
@@ -92,12 +103,14 @@ final class Logitech {
                                             kIOHIDDeviceUsageKey: 0x0202] as CFDictionary)
         let context = Unmanaged.passUnretained(self).toOpaque()
         IOHIDManagerRegisterDeviceMatchingCallback(new, { context, _, _, device in
-            Unmanaged<Logitech>.fromOpaque(context!).takeUnretainedValue().connected(device)
+            let me = Unmanaged<Logitech>.fromOpaque(context!).takeUnretainedValue()
+            me.onThread { me.connected(device) }
         }, context)
         IOHIDManagerRegisterDeviceRemovalCallback(new, { context, _, _, device in
-            Unmanaged<Logitech>.fromOpaque(context!).takeUnretainedValue().disconnected(device)
+            let me = Unmanaged<Logitech>.fromOpaque(context!).takeUnretainedValue()
+            me.onThread { me.disconnected(device) }
         }, context)
-        IOHIDManagerScheduleWithRunLoop(new, loop, CFRunLoopMode.defaultMode.rawValue)
+        IOHIDManagerScheduleWithRunLoop(new, loop, Self.mode.rawValue)
         manager = new
     }
 
@@ -113,8 +126,7 @@ final class Logitech {
             let message = Array(UnsafeBufferPointer(start: bytes, count: count))
             Unmanaged<Logitech>.fromOpaque(context!).takeUnretainedValue().received(message)
         }, Unmanaged.passUnretained(self).toOpaque())
-        IOHIDDeviceScheduleWithRunLoop(new, loop, CFRunLoopMode.defaultMode.rawValue)
-        IOHIDDeviceScheduleWithRunLoop(new, loop, Self.replyMode.rawValue)
+        IOHIDDeviceScheduleWithRunLoop(new, loop, Self.mode.rawValue)
 
         features = [:]
         for feature in Feature.allCases {
@@ -132,14 +144,14 @@ final class Logitech {
         guard let device, CFEqual(device, old) else { return }
         self.device = nil
         gesture = GestureTracker()
-        wheelButtonDown = false
+        held = []
         log("logitech: \(state.name) disconnected")
         report(.state(nil))
     }
 
     // MARK: Messages
 
-    /// Sends a request and waits briefly for its answer. Runs only the reply mode, so nothing else can interrupt.
+    /// Sends a request and waits briefly for its answer.
     private func ask(_ feature: UInt8, _ function: UInt8, _ values: [UInt8] = []) -> [UInt8]? {
         guard let device else { return nil }
         let call = function << 4 | 0x0A // The low half marks answers to us, as opposed to other apps.
@@ -152,7 +164,7 @@ final class Logitech {
         }
         let deadline = Date().addingTimeInterval(1)
         while Date() < deadline {
-            CFRunLoopRunInMode(Self.replyMode, 0.05, true)
+            CFRunLoopRunInMode(Self.mode, 0.05, true)
             if let reply = replies.first(where: { $0[2] == feature && $0[3] == call }) { return Array(reply[4...]) }
             if let error = replies.first(where: { $0[2] == 0xFF && $0[3] == feature && $0[4] == call }) {
                 log("logitech: request \(feature)/\(function) refused, error \(error[5])")
@@ -176,11 +188,10 @@ final class Logitech {
         guard let source = Feature.allCases.first(where: { features[$0] == message[2] }) else { return }
         switch (source, event) {
         case (.buttons, 0):
-            let held = stride(from: 0, to: 8, by: 2).map { UInt16(data[$0]) << 8 | UInt16(data[$0 + 1]) }
-            if let input = gesture.button(down: held.contains(Self.gestureButton)) { send(input) }
-            let wheelButton = held.contains(Self.wheelButton)
-            if wheelButton, !wheelButtonDown { send(.wheelButton) }
-            wheelButtonDown = wheelButton
+            let now = Set(stride(from: 0, to: 8, by: 2).map { UInt16(data[$0]) << 8 | UInt16(data[$0 + 1]) })
+            if let input = gesture.button(down: now.contains(Self.gestureButton)) { send(input) }
+            for button in now.subtracting(held) { if let input = Self.plainButtons[button] { send(input) } }
+            held = now
         case (.buttons, 1):
             // A fifth of an inch, whatever the pointer speed.
             let distance = max((state.speed ?? 1000) / 5, 40)
@@ -215,12 +226,14 @@ final class Logitech {
         }
         readSpeed()
         readWheel()
+        buttons = []
         for i in 0..<(ask(.buttons, 0)?[0] ?? 0) {
             guard let reply = ask(.buttons, 1, [i]), reply[4] & 0x20 != 0 else { continue } // can be handed to us
             let id = UInt16(reply[0]) << 8 | UInt16(reply[1])
-            if id == Self.gestureButton { state.hasGestureButton = true }
-            if id == Self.wheelButton { state.hasWheelButton = true }
+            buttons.insert(id)
         }
+        state.hasGestureButton = buttons.contains(Self.gestureButton)
+        state.hasWheelButton = buttons.contains(0xC4)
     }
 
     private func readSpeed() {
@@ -256,9 +269,9 @@ final class Logitech {
         if state.hasGestureButton, old?.usesGestures != settings.usesGestures {
             take(Self.gestureButton, settings.usesGestures, movement: true)
         }
-        let wantsWheelButton = settings[.wheelButton] != .none
-        if state.hasWheelButton, old.map({ $0[.wheelButton] != .none }) != wantsWheelButton {
-            take(Self.wheelButton, wantsWheelButton, movement: false)
+        for (button, input) in Self.plainButtons where buttons.contains(button) {
+            let wanted = settings[input] != .none
+            if old.map({ $0[input] != .none }) != wanted { take(button, wanted, movement: false) }
         }
         report(.state(state))
     }
@@ -267,6 +280,10 @@ final class Logitech {
     private func take(_ button: UInt16, _ on: Bool, movement: Bool) {
         var flags: UInt8 = on ? 0x03 : 0x02
         if movement { flags |= on ? 0x30 : 0x20 }
-        _ = ask(.buttons, 3, [UInt8(button >> 8), UInt8(button & 0xFF), flags, 0, 0])
+        let id = [UInt8(button >> 8), UInt8(button & 0xFF)]
+        _ = ask(.buttons, 3, id + [flags, 0, 0])
+        let now = ask(.buttons, 2, id)
+        log("logitech: button \(String(button, radix: 16)) \(on ? "taken" : "given back"), mouse says "
+            + (now.map { "flags \(String($0[2], radix: 2))" } ?? "nothing"))
     }
 }
