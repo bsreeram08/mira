@@ -26,9 +26,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var registered: [EventHotKeyRef] = []
     private var problem: String?
 
-    private var useControlOption: Bool {
-        get { UserDefaults.standard.bool(forKey: "useControlOption") }
-        set { UserDefaults.standard.set(newValue, forKey: "useControlOption") }
+    private var useCommandShift: Bool {
+        get { UserDefaults.standard.bool(forKey: "useCommandShift") }
+        set { UserDefaults.standard.set(newValue, forKey: "useCommandShift") }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -36,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
+        item.isVisible = UserDefaults.standard.bool(forKey: "showIcon")
 
         var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
@@ -45,15 +46,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Unmanaged<AppDelegate>.fromOpaque(context!).takeUnretainedValue().pressed(Int(id.id))
             return noErr
         }, 1, &event, Unmanaged.passUnretained(self).toOpaque(), nil)
+        firstRun()
         register()
+    }
+
+    /// Runs as a background service: starts at login and has no icon unless asked for.
+    private func firstRun() {
+        guard !UserDefaults.standard.bool(forKey: "didFirstRun") else { return }
+        UserDefaults.standard.set(true, forKey: "didFirstRun")
+        do { try SMAppService.mainApp.register() } catch { NSLog("WindowMover: open at login failed: %@", "\(error)") }
         if !AXIsProcessTrusted() { askForAccess() }
     }
+
+    /// Opening the app again while it runs shows the menu bar icon.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        setIconVisible(true)
+        return false
+    }
+
+    private func setIconVisible(_ visible: Bool) {
+        UserDefaults.standard.set(visible, forKey: "showIcon")
+        item.isVisible = visible
+    }
+
+    @objc private func hideIcon() { setIconVisible(false) }
 
     private func register() {
         registered.forEach { UnregisterEventHotKey($0) }
         registered = []
         problem = nil
-        let modifiers = useControlOption ? controlKey | optionKey : cmdKey | shiftKey
+        let modifiers = useCommandShift ? cmdKey | shiftKey : controlKey | optionKey
         for (index, shortcut) in shortcuts.enumerated() {
             var ref: EventHotKeyRef?
             let id = EventHotKeyID(signature: 0x574D_5652, id: UInt32(index)) // "WMVR"
@@ -65,6 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 problem = "The \(shortcut.label) shortcut is taken by another app."
             }
         }
+        NSLog("WindowMover: login item %@", SMAppService.mainApp.status == .enabled ? "on" : "off")
         NSLog("WindowMover: %d of %d shortcuts registered, access %@", registered.count, shortcuts.count,
               AXIsProcessTrusted() ? "allowed" : "not allowed")
     }
@@ -72,11 +95,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func pressed(_ index: Int) {
         guard shortcuts.indices.contains(index),
               let app = NSWorkspace.shared.frontmostApplication else { return }
-        guard AXIsProcessTrusted() else { return askForAccess() }
+        // Try even if the overall check says no: access can be limited to chosen apps.
         problem = mover.perform(shortcuts[index].move, pid: app.processIdentifier)
-        if let problem {
-            NSLog("WindowMover: %@", problem)
+        NSLog("WindowMover: %@ in %@: %@ (access %@)", shortcuts[index].move.rawValue, app.localizedName ?? "?",
+              problem ?? "moved", AXIsProcessTrusted() ? "allowed" : "not allowed")
+        if problem != nil {
             NSSound.beep()
+            if !AXIsProcessTrusted() { askForAccess() }
         }
     }
 
@@ -101,16 +126,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             add(problem)
             menu.addItem(.separator())
         }
-        let prefix = useControlOption ? "⌃⌥" : "⇧⌘"
+        let prefix = useCommandShift ? "⇧⌘" : "⌃⌥"
         for shortcut in shortcuts { add("\(prefix)\(shortcut.label)   \(shortcut.title)") }
         menu.addItem(.separator())
-        add("Use ⌃⌥ Instead of ⇧⌘", #selector(toggleModifiers), on: useControlOption)
+        add("Use ⇧⌘ Instead of ⌃⌥", #selector(toggleModifiers), on: useCommandShift)
         add("Open at Login", #selector(toggleLogin), on: SMAppService.mainApp.status == .enabled)
+        add("Hide This Icon", #selector(hideIcon))
         add("Quit Window Mover", #selector(quit))
     }
 
     @objc private func toggleModifiers() {
-        useControlOption.toggle()
+        useCommandShift.toggle()
         register()
     }
 

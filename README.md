@@ -38,7 +38,8 @@ Each saved layout gets its own Raycast command, `Layout: <name>`, so it can have
 
 ## Window Mover
 
-A small menu bar app that moves the window you're using. It is separate from Raycast. Install and start it with:
+A small background service that moves the window you're using. It is separate from Raycast, starts at login and shows
+no icon. Install and start it with:
 
 ```
 ./install-window-mover.sh
@@ -46,13 +47,14 @@ A small menu bar app that moves the window you're using. It is separate from Ray
 
 | Shortcut | What it does |
 |---|---|
-| `⇧⌘←` / `⇧⌘→` | Left or right half. Press again to carry on to the display on that side |
-| `⇧⌘↑` / `⇧⌘↓` | Top or bottom half. Press again to carry on to the display above or below |
-| `⇧⌘↩` | Fill the screen. Press again to restore the window |
-| `⇧⌘L` | Left side of the current screen, never moving to another display |
+| `⌃⌥←` / `⌃⌥→` | Left or right half. Press again to carry on to the display on that side |
+| `⌃⌥↑` / `⌃⌥↓` | Top or bottom half. Press again to carry on to the display above or below |
+| `⌃⌥↩` | Fill the screen. Press again to restore the window |
+| `⌃⌥L` | Left side of the current screen, never moving to another display |
 
-These replace the same shortcuts in other apps, such as `⇧⌘←` for selecting text to the start of a line.
-The menu has a switch to use `⌃⌥` instead, and one to open the app at login.
+To change settings, open Window Mover from `~/Applications` while it is running. Its menu bar icon appears, with a
+switch to use `⇧⌘` instead, which takes over text selection with `⇧⌘←` and `⇧⌘→` in every app,
+one for opening at login, and an item to hide the icon again.
 
 Moving other apps' windows needs permission. On macOS 27.3 and later this is under System Settings → Privacy &
 Security → System & App Protection Override; on earlier versions it is under Accessibility.

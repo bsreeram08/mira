@@ -21,7 +21,7 @@ codesign --verify --strict "$app"
 
 dest="$HOME/Applications/Window Mover.app"
 mkdir -p "$HOME/Applications"
-pkill -x WindowMover || true
+pkill -x WindowMover && sleep 1 || true
 ditto "$app" "$dest"
 open "$dest"
 echo "Installed and started: $dest"
