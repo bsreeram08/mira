@@ -7,6 +7,7 @@ let package = Package(
     targets: [
         .target(name: "LayoutCore"),
         .executableTarget(name: "display-layouts", dependencies: ["LayoutCore"]),
+        .executableTarget(name: "WindowMover", dependencies: ["LayoutCore"]),
         .testTarget(name: "LayoutCoreTests", dependencies: ["LayoutCore"]),
     ]
 )
