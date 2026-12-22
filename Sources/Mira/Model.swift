@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Carbon.HIToolbox
 import CoreAudio
 import IOKit.pwr_mgt
 import LayoutCore
@@ -51,15 +52,40 @@ final class Model: ObservableObject {
     private var awake: IOPMAssertionID = 0
     private let store = Store()
     private let mover = Mover()
-    private lazy var shortcuts = ShortcutCenter { [weak self] shortcut in
-        MainActor.assumeIsolated { self?.pressed(shortcut) }
+    private lazy var shortcuts = HotKeys(signature: 0x4D49_5241) { [weak self] index in // "MIRA"
+        MainActor.assumeIsolated {
+            if Shortcut.all.indices.contains(index) { self?.move(Shortcut.all[index].move) } else { self?.shelf.toggle() }
+        }
     }
+    let shelf = Shelf()
+    private let cleaning = Cleaning()
+    private let finderCut = FinderCut()
+    private let brightnessQueue = DispatchQueue(label: "in.sreerams.mira.brightness")
+
+    @Published var cutsFiles = UserDefaults.standard.object(forKey: "cutsFiles") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(cutsFiles, forKey: "cutsFiles")
+            finderCut.enable(cutsFiles)
+        }
+    }
+    @Published var shelfOnDrag = UserDefaults.standard.object(forKey: "shelfOnDrag") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(shelfOnDrag, forKey: "shelfOnDrag")
+            shelf.watchDrags(shelfOnDrag)
+        }
+    }
+    /// nil while unknown, or if the display can't be controlled.
+    @Published var builtinBrightness: Double?
+    @Published var externalBrightness: Double?
+    @Published var generalMessage: String?
 
     var modifiers: String { commandShift ? "⇧⌘" : "⌃⌥" }
 
     func start() {
         registerShortcuts()
         startMouse()
+        finderCut.enable(cutsFiles)
+        shelf.watchDrags(shelfOnDrag)
         if !UserDefaults.standard.bool(forKey: "didFirstRun") {
             UserDefaults.standard.set(true, forKey: "didFirstRun")
             setOpensAtLogin(true)
@@ -105,13 +131,13 @@ final class Model: ObservableObject {
     // MARK: Windows
 
     private func registerShortcuts() {
-        let failed = shortcuts.register(commandShift: commandShift)
-        windowMessage = failed.isEmpty ? nil
-            : "Taken by another app: " + failed.map { modifiers + $0.label }.joined(separator: ", ")
-        log("\(Shortcut.all.count - failed.count) of \(Shortcut.all.count) shortcuts registered")
+        let labels = Shortcut.all.map(\.label) + [Shortcut.shelfLabel]
+        let taken = shortcuts.register(Shortcut.all.map(\.code) + [Shortcut.shelfCode],
+                                       modifiers: commandShift ? cmdKey | shiftKey : controlKey | optionKey)
+        windowMessage = taken.isEmpty ? nil
+            : "Taken by another app: " + taken.map { modifiers + labels[$0] }.joined(separator: ", ")
+        log("\(labels.count - taken.count) of \(labels.count) shortcuts registered")
     }
-
-    private func pressed(_ shortcut: Shortcut) { move(shortcut.move) }
 
     func move(_ move: WindowMove) {
         guard let app = NSWorkspace.shared.frontmostApplication else { return }
@@ -196,6 +222,45 @@ final class Model: ObservableObject {
         } else if !on, keepsAwake {
             IOPMAssertionRelease(awake)
             keepsAwake = false
+        }
+    }
+
+    // MARK: Tools
+
+    func pickColor() {
+        NSColorSampler().show { [weak self] color in
+            guard let color = color?.usingColorSpace(.sRGB) else { return }
+            let parts = [color.redComponent, color.greenComponent, color.blueComponent].map { Int(($0 * 255).rounded()) }
+            let hex = String(format: "#%02X%02X%02X", parts[0], parts[1], parts[2])
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(hex, forType: .string)
+            MainActor.assumeIsolated { self?.generalMessage = "Copied \(hex)" }
+        }
+    }
+
+    func cleanKeyboard() {
+        if cleaning.start() {
+            generalMessage = nil
+        } else {
+            generalMessage = "macOS hasn't allowed Mira to lock the keyboard."
+            askForAccess()
+        }
+    }
+
+    // MARK: Brightness
+
+    func readBrightness() {
+        brightnessQueue.async {
+            let builtin = Brightness.builtin(), external = Brightness.externalValue()
+            DispatchQueue.main.async { (self.builtinBrightness, self.externalBrightness) = (builtin, external) }
+        }
+    }
+
+    func setBrightness(_ value: Double, external: Bool) {
+        if external { externalBrightness = value } else { builtinBrightness = value }
+        brightnessQueue.async {
+            let done = external ? Brightness.setExternal(value) : Brightness.setBuiltin(value)
+            log("brightness: \(external ? "external" : "built-in") \(Int(value * 100))%\(done ? "" : " failed")")
         }
     }
 

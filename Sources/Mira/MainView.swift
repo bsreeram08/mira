@@ -11,7 +11,7 @@ struct MainView: View {
     var body: some View {
         VStack(spacing: 0) {
             Picker("Section", selection: $tab) {
-                ForEach(["Windows", "Mouse", "Displays", "General"], id: \.self) { Text($0) }
+                ForEach(["Windows", "Mouse", "Displays", "Files", "General"], id: \.self) { Text($0) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -22,6 +22,7 @@ struct MainView: View {
                 switch tab {
                 case "Mouse": mouse
                 case "Displays": displays
+                case "Files": files
                 case "General": general
                 default: windows
                 }
@@ -103,6 +104,13 @@ struct MainView: View {
             if let button = model.lastButton { Text("Mouse button \(button + 1) was pressed but not handled.") }
         }
         Section("Wheels") {
+            Toggle("Smooth scrolling", isOn: $model.mouse.smoothScroll)
+            if model.mouse.smoothScroll {
+                SettingSlider(title: "Scroll speed", value: model.mouse.scrollSpeed, range: 1...10, step: 1,
+                              label: { "\($0)" }) { model.mouse.scrollSpeed = $0 }
+                SettingSlider(title: "Glide", value: model.mouse.scrollGlide, range: 1...10, step: 1,
+                              label: { "\($0)" }) { model.mouse.scrollGlide = $0 }
+            }
             Picker("Thumb wheel", selection: $model.mouse.thumbWheel) {
                 ForEach(ThumbWheelUse.allCases, id: \.self) { Text($0.title) }
             }
@@ -119,7 +127,13 @@ struct MainView: View {
 
     // MARK: Displays
 
-    private var displays: some View {
+    @ViewBuilder private var displays: some View {
+        if model.builtinBrightness != nil || model.externalBrightness != nil {
+            Section("Brightness") {
+                if let value = model.builtinBrightness { brightness("Built-in", value, external: false) }
+                if let value = model.externalBrightness { brightness("External", value, external: true) }
+            }
+        }
         Section {
             HStack {
                 Text("External display")
@@ -152,8 +166,34 @@ struct MainView: View {
         .disabled(model.busy)
     }
 
+    private func brightness(_ title: String, _ value: Double, external: Bool) -> some View {
+        SettingSlider(title: title, value: Int((value * 100).rounded()), range: 0...100, step: 1,
+                      label: { "\($0)%" }) { model.setBrightness(Double($0) / 100, external: external) }
+    }
+
     private func save() {
         if model.save(newName) { newName = "" }
+    }
+
+    // MARK: Files
+
+    @ViewBuilder private var files: some View {
+        Section {
+            Toggle("Move files in Finder with ⌘X and ⌘V", isOn: $model.cutsFiles)
+        } footer: {
+            Text("Files stay where they are until you paste. ⌘Z in Finder undoes the move.")
+        }
+        Section {
+            Toggle("Show the shelf when I drag a file", isOn: $model.shelfOnDrag)
+            LabeledContent("Show or hide the shelf") {
+                HStack {
+                    Text(model.modifiers + Shortcut.shelfLabel).monospaced()
+                    Button("Show Shelf") { model.shelf.show() }
+                }
+            }
+        } footer: {
+            Text("The shelf holds files, links and text while you find where they go. It empties when Mira quits.")
+        }
     }
 
     // MARK: General
@@ -168,6 +208,12 @@ struct MainView: View {
             }
         } footer: {
             if let message = model.soundMessage { Text(message) }
+        }
+        Section {
+            LabeledContent("Color picker") { Button("Pick a Color") { model.pickColor() } }
+            LabeledContent("Lock the keyboard to clean it") { Button("Lock Keyboard") { model.cleanKeyboard() } }
+        } footer: {
+            if let message = model.generalMessage { Text(message) }
         }
         Section {
             Toggle("Keep this Mac awake", isOn: Binding(get: { model.keepsAwake }, set: model.setKeepsAwake))

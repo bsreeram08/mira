@@ -2,7 +2,7 @@
 
 # Mira
 
-One small Mac app for the everyday things I want from my Mac: moving windows, mouse buttons, displays and sound.
+One small Mac app for the everyday things I want from my Mac: windows, mouse, displays, files and sound.
 It runs in the background and starts at login. Its menu bar icon has the everyday controls and opens the window with
 everything else. You can hide the icon under General; open the app again to see the window.
 
@@ -33,7 +33,7 @@ Security → System & App Protection Override; on earlier versions it is under A
 ## Mouse
 
 Any mouse: choose what the two side buttons and the thumb wheel do, and reverse either wheel without changing the
-trackpad.
+trackpad. Smooth scrolling, with its own speed and glide, is off until you turn it on.
 
 Logitech mice connected by Bluetooth, without Logitech's software (tried with an MX Master 2S):
 
@@ -50,6 +50,17 @@ Flow and per-app settings are not supported.
 This needs the same permission as windows; on macOS 27.3 and later choose **Override System Protections**, because
 **Choose Apps** doesn't cover mouse events.
 
+## Files
+
+- **`⌘X` and `⌘V` in Finder** move files. Finder does the moving, so nothing happens until you paste and `⌘Z` undoes it.
+- **The shelf** appears when you drag a file, or with `⌃⌥S`. Park files, links and text on it, then drag them out later.
+  It only remembers where files are, and it empties when Mira quits.
+
+## Tools
+
+- **Color picker:** copies the color as a hex code.
+- **Clean keyboard:** ignores key presses until you click Unlock, for five minutes at most.
+
 ## Sound and energy
 
 Switch the sound output, mute the microphone (if it has a mute switch), and keep the Mac awake until you turn it off
@@ -58,7 +69,8 @@ or quit Mira. No permission needed.
 ## Displays
 
 Put the external display on any side of the built-in one, choose the main display, or save the current arrangement
-and apply it later. This needs no permission.
+and apply it later. Brightness works for the built-in display and one external display that accepts DDC commands. This
+needs no permission.
 
 - Layouts store position, resolution and refresh rate. They only apply when the same displays are connected.
 - Placing a display and choosing the main one need the built-in display and exactly one external display.

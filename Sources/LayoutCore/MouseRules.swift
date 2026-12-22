@@ -85,7 +85,30 @@ public struct MouseSettings: Codable, Equatable {
     public var pointerSpeed: Int?
     public var wheelMode: WheelMode?
     public var smartWheelForce: Int?
+    public var smoothScroll = false
+    /// How far one wheel step goes, from 1 to 10.
+    public var scrollSpeed = 4
+    /// How long smooth scrolling glides, from 1 to 10.
+    public var scrollGlide = 4
     public init() {}
+
+    /// Anything missing keeps its default, so settings saved by an older Mira still load.
+    public init(from decoder: Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        func load<T: Decodable>(_ name: CodingKeys, _ value: inout T) throws {
+            if let found = try saved.decodeIfPresent(T.self, forKey: name) { value = found }
+        }
+        try load(.actions, &actions)
+        try load(.reverseWheel, &reverseWheel)
+        try load(.thumbWheel, &thumbWheel)
+        try load(.reverseThumbWheel, &reverseThumbWheel)
+        pointerSpeed = try saved.decodeIfPresent(Int.self, forKey: .pointerSpeed)
+        wheelMode = try saved.decodeIfPresent(WheelMode.self, forKey: .wheelMode)
+        smartWheelForce = try saved.decodeIfPresent(Int.self, forKey: .smartWheelForce)
+        try load(.smoothScroll, &smoothScroll)
+        try load(.scrollSpeed, &scrollSpeed)
+        try load(.scrollGlide, &scrollGlide)
+    }
 
     public subscript(input: MouseInput) -> MouseAction {
         get { actions[input] ?? .none }
@@ -101,7 +124,7 @@ public struct MouseSettings: Codable, Equatable {
         }
     }
 
-    public var changesScrolling: Bool { reverseWheel || reverseThumbWheel || thumbWheel != .scroll }
+    public var changesScrolling: Bool { smoothScroll || reverseWheel || reverseThumbWheel || thumbWheel != .scroll }
     public var usesGestures: Bool { MouseInput.gestures.contains { self[$0] != .none } }
 }
 

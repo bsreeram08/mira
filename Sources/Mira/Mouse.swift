@@ -9,6 +9,7 @@ final class Mouse {
     private var loop: CFRunLoop?
     private var monitor: Any?
     private var thumb = StepCounter()
+    private let scroller = Scroller()
     private let act: (MouseAction) -> Void
     private let turn: (ThumbWheelUse, Bool) -> Void
     var isRunning: Bool { tap != nil }
@@ -81,7 +82,16 @@ final class Mouse {
             return pass
         case .scrollWheel:
             let wanted = lock.withLock { settings }
-            guard let turned = adjustWheel(event, wanted) else { return pass }
+            guard let turned = adjustWheel(event, wanted) else {
+                // Trackpads are already smooth, and apps expect plain steps when zooming with ⌘ or ⌃.
+                guard wanted.smoothScroll, event.getIntegerValueField(.scrollWheelEventIsContinuous) == 0,
+                      event.flags.isDisjoint(with: [.maskCommand, .maskControl]) else { return pass }
+                let distance = Double(wanted.scrollSpeed) * 10
+                scroller.add(down: event.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1) * distance,
+                             across: event.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2) * distance,
+                             flags: event.flags, glide: Double(wanted.scrollGlide) * 0.025)
+                return nil
+            }
             let steps = thumb.add(turned, size: 3)
             if steps != 0 {
                 DispatchQueue.main.async { for _ in 0..<abs(steps) { self.turn(wanted.thumbWheel, steps > 0) } }
