@@ -5,6 +5,8 @@ import LayoutCore
 /// What a connected Logitech mouse can do and how it is set right now.
 struct LogitechState: Equatable {
     var name = "Logitech mouse"
+    /// False until the mouse has answered, so what it has isn't known yet.
+    var ready = false
     var battery: Int?
     var charging = false
     var speed: Int?
@@ -43,6 +45,9 @@ final class Logitech {
     private var gesture = GestureTracker()
     private var buttons: Set<UInt16> = [] // that can be handed to us
     private var held: Set<UInt16> = []
+    /// macOS turned a message away, so the mouse isn't fully set up.
+    private var refused = false
+    private var retryWaiting = false
     private let queueLock = NSLock()
     private var queue: [() -> Void] = []
 
@@ -81,7 +86,10 @@ final class Logitech {
         onThread {
             let old = self.settings
             self.settings = new
-            if self.device != nil, old != new { self.apply(old: old) }
+            guard self.device != nil, old != new else { return }
+            self.refused = false
+            self.apply(old: old)
+            if self.refused { self.retryLater() }
         }
     }
 
@@ -127,17 +135,43 @@ final class Logitech {
             Unmanaged<Logitech>.fromOpaque(context!).takeUnretainedValue().received(message)
         }, Unmanaged.passUnretained(self).toOpaque())
         IOHIDDeviceScheduleWithRunLoop(new, loop, Self.mode.rawValue)
-
-        features = [:]
-        for feature in Feature.allCases {
-            let id = [UInt8(feature.rawValue >> 8), UInt8(feature.rawValue & 0xFF)]
-            if let reply = ask(0, 0, id), reply[0] != 0 { features[feature] = reply[0] }
-        }
         state = LogitechState(name: name)
-        readState()
-        log("logitech: connected \(state), features "
-            + features.map { "\($0)=\($1)" }.sorted().joined(separator: " "))
-        apply(old: nil)
+        refused = false
+        setUp()
+    }
+
+    /// Finds out what the mouse can do and applies the settings. macOS refuses messages to the mouse while the screen
+    /// is locked or a password is being typed, and mice often reconnect right then, so this tries until it gets through.
+    private func setUp() {
+        let wasRefused = refused
+        refused = false
+        features = [:]
+        buttons = []
+        for feature in Feature.allCases where !refused {
+            let id = [UInt8(feature.rawValue >> 8), UInt8(feature.rawValue & 0xFF)]
+            if let reply = ask(0, 0, id, quiet: wasRefused), reply[0] != 0 { features[feature] = reply[0] }
+        }
+        if !refused {
+            readState()
+            log("logitech: connected \(state), features "
+                + features.map { "\($0)=\($1)" }.sorted().joined(separator: " "))
+            apply(old: nil)
+        } else if !wasRefused {
+            log("logitech: macOS won't let Mira talk to \(state.name) yet, trying until it does")
+            report(.state(state))
+        }
+        if refused { retryLater() }
+    }
+
+    private func retryLater() {
+        guard !retryWaiting else { return }
+        retryWaiting = true
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
+            self.onThread {
+                self.retryWaiting = false
+                if self.device != nil, self.refused { self.setUp() }
+            }
+        }
     }
 
     private func disconnected(_ old: IOHIDDevice) {
@@ -151,14 +185,16 @@ final class Logitech {
 
     // MARK: Messages
 
-    /// Sends a request and waits briefly for its answer.
-    private func ask(_ feature: UInt8, _ function: UInt8, _ values: [UInt8] = []) -> [UInt8]? {
+    /// Sends a request and waits briefly for its answer. `quiet` leaves a repeated refusal out of the log.
+    private func ask(_ feature: UInt8, _ function: UInt8, _ values: [UInt8] = [], quiet: Bool = false) -> [UInt8]? {
         guard let device else { return nil }
         let call = function << 4 | 0x0A // The low half marks answers to us, as opposed to other apps.
         let message = [0x11, 0xFF, feature, call] + values + [UInt8](repeating: 0, count: 16 - values.count)
         replies = []
         let status = IOHIDDeviceSetReport(device, kIOHIDReportTypeOutput, 0x11, message, message.count)
         guard status == kIOReturnSuccess else {
+            if status == kIOReturnNotPermitted { refused = true }
+            if quiet, refused { return nil }
             log("logitech: couldn't send \(feature)/\(function): \(String(UInt32(bitPattern: status), radix: 16))")
             return nil
         }
@@ -234,6 +270,7 @@ final class Logitech {
         }
         state.hasGestureButton = buttons.contains(Self.gestureButton)
         state.hasWheelButton = buttons.contains(0xC4)
+        state.ready = !refused
     }
 
     private func readSpeed() {

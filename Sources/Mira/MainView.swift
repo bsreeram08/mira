@@ -71,6 +71,7 @@ struct MainView: View {
     // MARK: Mouse
 
     @ViewBuilder private var mouse: some View {
+        let ready = model.logitech?.ready == true
         if let device = model.logitech {
             Section(device.name) {
                 if let battery = device.battery {
@@ -97,12 +98,24 @@ struct MainView: View {
         Section {
             action(.back)
             action(.forward)
-            if model.logitech?.hasWheelButton == true { action(.wheelButton) }
-            if model.logitech?.hasGestureButton == true { ForEach(MouseInput.gestures) { action($0) } }
+            // Shown without a mouse too, so they can be chosen at any time.
+            if !ready || model.logitech?.hasGestureButton == true { ForEach(MouseInput.gestures) { action($0) } }
+            if !ready || model.logitech?.hasWheelButton == true { action(.wheelButton) }
         } header: {
             Text("Buttons")
         } footer: {
-            if let button = model.lastButton { Text("Mouse button \(button + 1) was pressed but not handled.") }
+            VStack(alignment: .leading, spacing: 4) {
+                if model.logitech == nil {
+                    Text("No Logitech mouse is connected over Bluetooth. The thumb button and the button behind the "
+                         + "wheel start working when one connects.")
+                } else if !ready {
+                    Text("Waiting for the mouse to answer.")
+                }
+                if let button = model.lastButton { Text("Mouse button \(button + 1) was pressed but not handled.") }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .multilineTextAlignment(.leading)
         }
         Section("Wheels") {
             Toggle("Smooth scrolling", isOn: $model.mouse.smoothScroll)
