@@ -61,6 +61,20 @@ This needs the same permission as windows; on macOS 27.3 and later choose **Over
 - **Color picker:** copies the color as a hex code.
 - **Clean keyboard:** ignores key presses until you click Unlock, for five minutes at most.
 
+## Dictation
+
+Hold right `⌥`, speak, then let go. The text is typed where the cursor is. With no cursor, it stays on screen with a
+Copy button. Turn it on in Mira's window, where you can also choose right `⌘` or `fn`, and the language. It needs macOS
+26 or later, the microphone, and the same permission as windows.
+
+- The speech model is the one built into macOS and runs on this Mac. macOS downloads a language the first time you
+  choose it, if it isn't there yet.
+- With Apple Intelligence on, "um", repeats and false starts are taken out. If the result does anything but remove words
+  and change punctuation, Mira uses what you said instead.
+- The clipboard isn't touched, sound isn't saved, and what you said isn't logged. **Copy Last Dictation** in the menu bar
+  menu works until Mira quits.
+- One recording can be up to five minutes long. Holding the key with any other key cancels it.
+
 ## Sound and energy
 
 Switch the sound output, mute the microphone (if it has a mute switch), and keep the Mac awake until you turn it off
@@ -82,7 +96,7 @@ Layouts are kept in `~/.config/mira/layouts`.
 ## Something not working?
 
 Mira writes what each shortcut and mouse button did to `~/Library/Logs/Mira.log`. The log stays on your Mac: Mira has no
-networking code.
+networking code of its own.
 
 ## Tests
 

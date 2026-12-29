@@ -58,6 +58,7 @@ final class Model: ObservableObject {
         }
     }
     let shelf = Shelf()
+    let dictation = Dictation()
     private let cleaning = Cleaning()
     private let finderCut = FinderCut()
     private let brightnessQueue = DispatchQueue(label: "in.sreerams.mira.brightness")
@@ -86,6 +87,7 @@ final class Model: ObservableObject {
         startMouse()
         finderCut.enable(cutsFiles)
         shelf.watchDrags(shelfOnDrag)
+        dictation.update()
         if !UserDefaults.standard.bool(forKey: "didFirstRun") {
             UserDefaults.standard.set(true, forKey: "didFirstRun")
             setOpensAtLogin(true)
@@ -196,6 +198,7 @@ final class Model: ObservableObject {
                 guard let self, AXIsProcessTrusted() else { return }
                 self.mouseControl.startIfNeeded()
                 self.logitechControl.start()
+                self.dictation.update()
                 timer.invalidate()
             }
         }

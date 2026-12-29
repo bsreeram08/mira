@@ -68,6 +68,9 @@ final class MenuBar: NSObject, NSMenuDelegate {
         menu.addItem(ActionItem("Keep Awake", on: model.keepsAwake) { [model] in model.setKeepsAwake(!model.keepsAwake) })
         menu.addItem(.separator())
         menu.addItem(ActionItem("Shelf   \(model.modifiers)\(Shortcut.shelfLabel)") { [model] in model.shelf.toggle() })
+        if model.dictation.last != nil {
+            menu.addItem(ActionItem("Copy Last Dictation") { [model] in model.dictation.copyLast() })
+        }
         menu.addItem(ActionItem("Pick a Color") { [model] in model.pickColor() })
         menu.addItem(ActionItem("Clean Keyboard") { [model] in model.cleanKeyboard() })
         menu.addItem(.separator())

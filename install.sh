@@ -17,7 +17,7 @@ if [ -z "$identity" ]; then
   identity="-"
   echo "No signing identity found: macOS will ask for the permission again after every rebuild."
 fi
-codesign --force --options runtime --sign "$identity" "$app"
+codesign --force --options runtime --entitlements Mira.entitlements --sign "$identity" "$app"
 codesign --verify --strict "$app"
 
 dest="$HOME/Applications/Mira.app"
