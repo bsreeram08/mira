@@ -11,7 +11,7 @@ struct MainView: View {
     var body: some View {
         VStack(spacing: 0) {
             Picker("Section", selection: $tab) {
-                ForEach(["Windows", "Mouse", "Displays", "Files", "General"], id: \.self) { Text($0) }
+                ForEach(["Windows", "Mouse", "Displays", "Files", "Dictation", "General"], id: \.self) { Text($0) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -23,6 +23,7 @@ struct MainView: View {
                 case "Mouse": mouse
                 case "Displays": displays
                 case "Files": files
+                case "Dictation": DictationSettings(dictation: model.dictation)
                 case "General": general
                 default: windows
                 }
@@ -36,7 +37,7 @@ struct MainView: View {
     private var access: some View {
         Section {
             HStack {
-                Label("Mira needs permission for windows and the mouse.", systemImage: "lock")
+                Label("Mira needs permission for windows, mouse and dictation.", systemImage: "lock")
                 Spacer()
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) }
                 Button("Allow…") { model.askForAccess() }

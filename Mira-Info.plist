@@ -18,6 +18,8 @@
 	<string>1</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Mira listens while you hold the dictation key. The sound is turned into text on this Mac and isn't saved.</string>
 	<key>LSUIElement</key>
 	<true/>
 </dict>
