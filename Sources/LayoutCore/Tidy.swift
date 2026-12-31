@@ -22,6 +22,14 @@ private func plainWords(_ text: String) -> [String] {
         .split { !$0.isLetter && !$0.isNumber }.map(String.init)
 }
 
+/// TinyASR ends with "..." when it thinks the speaker wasn't done, but letting go of the key says they were. It also
+/// often ends Tamil with a stray quote mark.
+public func cleanEnding(_ text: String) -> String {
+    let text = text.hasSuffix(".'") ? String(text.dropLast()) : text
+    guard text.hasSuffix("...") || text.hasSuffix("…") else { return text }
+    return String(text.reversed().drop { $0 == "." || $0 == "…" }.reversed())
+}
+
 /// Splits text into pieces that fit in one key event, without cutting a character such as an emoji in two.
 public func typingPieces(_ text: String, size: Int = 20) -> [String] {
     var pieces: [String] = [], piece = ""

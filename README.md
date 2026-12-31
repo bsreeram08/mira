@@ -64,11 +64,14 @@ This needs the same permission as windows; on macOS 27.3 and later choose **Over
 ## Dictation
 
 Hold right `⌥`, speak, then let go. The text is typed where the cursor is. With no cursor, it stays on screen with a
-Copy button. Turn it on in Mira's window, where you can also choose right `⌘` or `fn`, and the language. It needs macOS
-26 or later, the microphone, and the same permission as windows.
+Copy button. Turn it on in Mira's window, where you can also choose right `⌘` or `fn`, the speech model and the
+language. It needs the microphone and the same permission as windows.
 
-- The speech model is the one built into macOS and runs on this Mac. macOS downloads a language the first time you
-  choose it, if it isn't there yet.
+- **Apple** is the speech model built into macOS 26 and later. macOS downloads a language the first time you choose it,
+  if it isn't there yet.
+- **[TinyASR](https://github.com/dkaraush/tinyasr)** (Apache 2.0) is a small open model, here for English and Tamil. It is
+  only included if [Rust](https://rustup.rs) is installed when you run `install.sh`, which downloads about 75 MB for it.
+- Both run on this Mac.
 - With Apple Intelligence on, "um", repeats and false starts are taken out. If the result does anything but remove words
   and change punctuation, Mira uses what you said instead.
 - The clipboard isn't touched, sound isn't saved, and what you said isn't logged. **Copy Last Dictation** in the menu bar

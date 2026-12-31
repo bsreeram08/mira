@@ -3,9 +3,17 @@ import FoundationModels
 import LayoutCore
 import Speech
 
+/// One recording being turned into text.
+protocol Transcriber: AnyObject {
+    /// Takes audio in the format the model asked for.
+    func add(_ buffer: AVAudioPCMBuffer)
+    func finish() async throws -> String
+    func cancel()
+}
+
 /// Turns speech into text with the model built into macOS. Everything happens on this Mac.
 @available(macOS 26, *)
-final class Transcription {
+final class Transcription: Transcriber {
     private let analyzer: SpeechAnalyzer
     private let input: AsyncStream<AnalyzerInput>.Continuation
     private let running: Task<Void, Error>
@@ -106,11 +114,12 @@ func convert(_ buffer: AVAudioPCMBuffer, with converter: AVAudioConverter) -> AV
 }
 
 /// Takes out "um", repeats and false starts with Apple's on-device language model. Returns the text unchanged if the
-/// model is off, slow, or did anything more than remove words.
+/// model is off, slow, doesn't know the language, or did anything more than remove words.
 @available(macOS 26, *)
-func tidy(_ text: String) async -> String {
+func tidy(_ text: String, in language: Locale) async -> String {
     let count = text.split(separator: " ").count
-    guard count > 3, case .available = SystemLanguageModel.default.availability else { return text }
+    guard count > 3, case .available = SystemLanguageModel.default.availability,
+          SystemLanguageModel.default.supportsLocale(language) else { return text }
     let work = Task { () -> String in
         let model = SystemLanguageModel(guardrails: .permissiveContentTransformations)
         let session = LanguageModelSession(model: model, instructions: """
