@@ -39,6 +39,26 @@ enum DictationKey: String, CaseIterable {
     }
 }
 
+enum SpeechModel: String, CaseIterable {
+    case apple, tiny
+
+    var title: String { self == .apple ? "Apple" : "TinyASR" }
+
+    static let available = allCases.filter { model in
+        switch model {
+        case .apple:
+            if #available(macOS 26, *) { return SpeechTranscriber.isAvailable }
+            return false
+        case .tiny:
+            #if TINYASR
+            return TinyTranscription.isAvailable
+            #else
+            return false
+            #endif
+        }
+    }
+}
+
 /// Hold a key, speak, let go: the text is typed at the cursor, or shown to copy if there is none.
 @MainActor
 final class Dictation: ObservableObject {
@@ -63,10 +83,21 @@ final class Dictation: ObservableObject {
             abandon()
         }
     }
-    @Published var language = UserDefaults.standard.string(forKey: "dictationLanguage") ?? "" {
+    @Published var model = Dictation.savedModel {
+        didSet {
+            guard model != oldValue else { return }
+            UserDefaults.standard.set(model.rawValue, forKey: "dictationModel")
+            abandon()
+            languages = []
+            language = Self.savedLanguage(for: model)
+            prepare()
+        }
+    }
+    /// Each model keeps its own, because they name languages differently.
+    @Published var language = Dictation.savedLanguage(for: Dictation.savedModel) {
         didSet {
             guard language != oldValue else { return }
-            UserDefaults.standard.set(language, forKey: "dictationLanguage")
+            UserDefaults.standard.set(language, forKey: Self.languageKey(for: model))
             abandon()
             prepare()
         }
@@ -83,15 +114,27 @@ final class Dictation: ObservableObject {
     private var hideTimer: Timer?
     private var panel: NSPanel?
     private var microphone: Microphone?
-    private var transcription: AnyObject? // A Transcription, which needs macOS 26.
+    private var transcription: Transcriber?
     private var format: AVAudioFormat?
+    /// Starts turning a recording into text. Set once the model and language are ready.
+    private var begin: ((@escaping @MainActor (String) -> Void) throws -> Transcriber)?
     private var preparation = 0
     /// Goes up with every recording, so a late answer to an old one is ignored.
     private var turn = 0
 
-    var isSupported: Bool {
-        if #available(macOS 26, *) { return SpeechTranscriber.isAvailable }
-        return false
+    var isSupported: Bool { !SpeechModel.available.isEmpty }
+
+    private static var savedModel: SpeechModel {
+        let saved = SpeechModel(rawValue: UserDefaults.standard.string(forKey: "dictationModel") ?? "") ?? .apple
+        return SpeechModel.available.contains(saved) ? saved : SpeechModel.available.first ?? .apple
+    }
+
+    private static func languageKey(for model: SpeechModel) -> String {
+        model == .apple ? "dictationLanguage" : "dictationTinyLanguage"
+    }
+
+    private static func savedLanguage(for model: SpeechModel) -> String {
+        UserDefaults.standard.string(forKey: languageKey(for: model)) ?? (model == .apple ? "" : "en")
     }
 
     /// Call again once permission is given: macOS doesn't pass keys to a monitor made before that.
@@ -123,23 +166,58 @@ final class Dictation: ObservableObject {
     }
 
     private func prepare() {
-        guard #available(macOS 26, *), isOn else { return }
+        guard isOn, isSupported else { return }
         preparation += 1
         let mine = preparation
         format = nil
+        begin = nil
         status = "Getting the language ready…"
+        switch model {
+        case .apple: if #available(macOS 26, *) { prepareApple(mine) }
+        case .tiny: prepareTiny(mine)
+        }
+    }
+
+    private func prepareTiny(_ mine: Int) {
+        #if TINYASR
+        languages = TinyTranscription.languages
+        let language = language
+        Task {
+            do {
+                let model = try await TinyTranscription.load(language)
+                guard mine == preparation else { return }
+                begin = { try TinyTranscription(model: model, heard: $0) }
+                format = TinyTranscription.format
+                status = nil
+                log("dictation: TinyASR \(language) ready")
+            } catch {
+                guard mine == preparation else { return }
+                status = "Couldn't get the language ready: \(error)"
+                log("dictation: couldn't prepare TinyASR \(language): \(error)")
+            }
+        }
+        #endif
+    }
+
+    @available(macOS 26, *)
+    private func prepareApple(_ mine: Int) {
         Task {
             do {
                 if languages.isEmpty {
-                    languages = await SpeechTranscriber.supportedLocales.sorted { Self.name($0) < Self.name($1) }
+                    let all = await SpeechTranscriber.supportedLocales.sorted { Self.name($0) < Self.name($1) }
+                    guard mine == preparation else { return }
+                    languages = all
                 }
                 if language.isEmpty {
                     let match = await SpeechTranscriber.supportedLocale(equivalentTo: Locale.current)
+                    guard mine == preparation else { return }
                     language = (match ?? Locale(identifier: "en_US")).identifier // Setting it prepares again.
                     return
                 }
-                let ready = try await Transcription.prepare(Locale(identifier: language))
+                let locale = Locale(identifier: language)
+                let ready = try await Transcription.prepare(locale)
                 guard mine == preparation else { return }
+                begin = { Transcription(language: locale, heard: $0) }
                 format = ready
                 status = ready == nil ? "macOS can't transcribe this language." : nil
                 log("dictation: \(language) \(ready == nil ? "unavailable" : "ready")")
@@ -198,7 +276,7 @@ final class Dictation: ObservableObject {
         stopWatchingKeys()
         guard stage == .listening || stage == .writing else { return }
         stopRecording()
-        if #available(macOS 26, *) { (transcription as? Transcription)?.cancel() }
+        transcription?.cancel()
         transcription = nil
         turn += 1
         hide()
@@ -207,17 +285,22 @@ final class Dictation: ObservableObject {
     // MARK: Recording
 
     private func listen() {
-        guard #available(macOS 26, *) else { return }
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
             askForMicrophone()
             return show(.problem("Mira needs permission to use the microphone."))
         }
-        guard let format else { return show(.problem(status ?? "Dictation isn't ready yet.")) }
+        guard let format, let begin else { return show(.problem(status ?? "Dictation isn't ready yet.")) }
         turn += 1
         let mine = turn
         text = ""
-        let new = Transcription(language: Locale(identifier: language)) { [weak self] heard in
-            if self?.turn == mine { self?.text = heard }
+        let new: Transcriber
+        do {
+            new = try begin { [weak self] heard in
+                if self?.turn == mine { self?.text = heard }
+            }
+        } catch {
+            log("dictation: couldn't start: \(error)")
+            return show(.problem("The speech model couldn't start."))
         }
         let recorder = Microphone()
         do {
@@ -244,8 +327,9 @@ final class Dictation: ObservableObject {
     }
 
     private func finish() {
-        guard #available(macOS 26, *), let current = transcription as? Transcription else { return }
+        guard let current = transcription else { return }
         let mine = turn, app = NSWorkspace.shared.frontmostApplication, start = Date()
+        let name = "\(model.title) \(language)", spoken = Locale(identifier: language)
         stage = .writing
         Task {
             // The end of the last word is still on its way when the key comes up.
@@ -254,11 +338,14 @@ final class Dictation: ObservableObject {
             stopRecording()
             do {
                 var result = try await current.finish()
-                if tidies, mine == turn, !result.isEmpty { result = await tidy(result) }
+                let heard = String(format: "%.2f", Date().timeIntervalSince(start))
+                if #available(macOS 26, *), tidies, mine == turn, !result.isEmpty {
+                    result = await tidy(result, in: spoken)
+                }
                 guard mine == turn else { return }
                 transcription = nil
                 let time = String(format: "%.2f", Date().timeIntervalSince(start))
-                log("dictation: \(result.count) characters, \(time) s after the key came up")
+                log("dictation: \(name), \(result.count) characters, \(time) s after the key came up (\(heard) s before tidying)")
                 deliver(result, to: app)
             } catch {
                 guard mine == turn else { return }
@@ -399,6 +486,11 @@ struct DictationSettings: View {
                     Picker("Key", selection: $dictation.trigger) {
                         ForEach(DictationKey.allCases, id: \.self) { Text($0.title) }
                     }
+                    if SpeechModel.available.count > 1 {
+                        Picker("Speech model", selection: $dictation.model) {
+                            ForEach(SpeechModel.available, id: \.self) { Text($0.title) }
+                        }
+                    }
                     Picker("Language", selection: $dictation.language) {
                         ForEach(dictation.languages, id: \.identifier) { Text(Dictation.name($0)).tag($0.identifier) }
                     }
@@ -424,7 +516,8 @@ struct DictationSettings: View {
                 }
             }
         } else {
-            Section { Text("Dictation needs macOS 26 or later and a Mac that supports Apple's speech model.") }
+            Section { Text("Dictation needs macOS 26 or later and a Mac that supports Apple's speech model, "
+                             + "or Mira built with TinyASR.") }
         }
     }
 }

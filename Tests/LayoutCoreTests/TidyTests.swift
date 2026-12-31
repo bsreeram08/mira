@@ -20,6 +20,15 @@ final class TidyTests: XCTestCase {
         XCTAssertFalse(onlyRemovesWords(from: "I don't want to go there", to: "I want to go there"))
     }
 
+    func testCleansOnlyTheEnding() {
+        XCTAssertEqual(cleanEnding("Wait... I am coming..."), "Wait... I am coming")
+        XCTAssertEqual(cleanEnding("I am coming…"), "I am coming")
+        XCTAssertEqual(cleanEnding("I am coming."), "I am coming.")
+        XCTAssertEqual(cleanEnding("..."), "")
+        XCTAssertEqual(cleanEnding("வேண்டும்.'"), "வேண்டும்.")
+        XCTAssertEqual(cleanEnding("the boys'"), "the boys'")
+    }
+
     func testPiecesKeepCharactersWhole() {
         let text = String(repeating: "a", count: 19) + "👩‍👩‍👧‍👦 தமிழ் and more text after it"
         let pieces = typingPieces(text)
