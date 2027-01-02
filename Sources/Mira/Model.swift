@@ -8,6 +8,7 @@ import ServiceManagement
 
 @MainActor
 final class Model: ObservableObject {
+    @Published var section = SettingsSection.windows
     @Published var hasAccess = AXIsProcessTrusted()
     @Published var windowMessage: String?
     @Published var displayMessage: String?
@@ -25,6 +26,10 @@ final class Model: ObservableObject {
     @Published var showsMenuBarIcon = UserDefaults.standard.object(forKey: "showsMenuBarIcon") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showsMenuBarIcon, forKey: "showsMenuBarIcon") }
     }
+    @Published var showsDashboard = UserDefaults.standard.bool(forKey: "showsDashboard") {
+        didSet { UserDefaults.standard.set(showsDashboard, forKey: "showsDashboard") }
+    }
+    let menuApps = MenuApps()
 
     @Published var mouse = Model.savedMouse() {
         didSet {

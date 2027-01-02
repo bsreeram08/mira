@@ -1,26 +1,31 @@
 import AppKit
+import SwiftUI
 import LayoutCore
 
 /// The menu bar icon, with the things worth reaching without opening the window.
 @MainActor
-final class MenuBar: NSObject, NSMenuDelegate {
+final class MenuBar: NSObject, NSMenuDelegate, NSPopoverDelegate {
     private let model: Model
     private let openWindow: () -> Void
     private var item: NSStatusItem?
+    private let menu = NSMenu()
+    private let popover = NSPopover()
 
     init(model: Model, openWindow: @escaping () -> Void) {
         self.model = model
         self.openWindow = openWindow
+        super.init()
+        menu.delegate = self
+        popover.delegate = self
+        popover.behavior = .transient
     }
 
-    func show(_ visible: Bool) {
+    func show(_ visible: Bool, dashboard: Bool) {
+        popover.close()
         if visible, item == nil {
             let new = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
             new.button?.image = Self.icon()
             new.button?.setAccessibilityLabel("Mira")
-            let menu = NSMenu()
-            menu.delegate = self
-            new.menu = menu
             item = new
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak new] in
                 let window = new?.button?.window
@@ -30,6 +35,55 @@ final class MenuBar: NSObject, NSMenuDelegate {
             NSStatusBar.system.removeStatusItem(old)
             item = nil
         }
+        item?.menu = dashboard ? nil : menu
+        if dashboard {
+            item?.button?.target = self
+            item?.button?.action = #selector(clicked)
+            item?.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
+        item?.button?.toolTip = dashboard ? "Mira Dashboard · Right-click for controls" : "Mira"
+    }
+
+    @objc private func clicked() {
+        if NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control) == true {
+            showControls()
+        } else if popover.isShown {
+            popover.close()
+        } else {
+            showDashboard()
+        }
+    }
+
+    private func showControls() {
+        popover.close()
+        guard let button = item?.button else { return }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY), in: button)
+    }
+
+    private func showDashboard() {
+        guard let button = item?.button else { return }
+        model.refresh()
+        model.menuApps.refresh()
+        let view = Dashboard(model: model, icons: model.menuApps,
+                             controls: { [weak self] in self?.showControls() },
+                             settings: { [weak self] in
+                                 self?.popover.close()
+                                 self?.model.section = .menuBar
+                                 self?.openWindow()
+                             },
+                             open: { [weak self] app in
+                                 self?.popover.close()
+                                 self?.model.menuApps.open(app)
+                             })
+        let controller = NSHostingController(rootView: view)
+        controller.sizingOptions = [.preferredContentSize]
+        popover.contentViewController = controller
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        // Release the hosting view and cancel its sampling task even when clicking outside.
+        if !popover.isShown { popover.contentViewController = nil }
     }
 
     // Built each time it opens, so it always shows the current state.
@@ -38,6 +92,13 @@ final class MenuBar: NSObject, NSMenuDelegate {
         model.readBattery()
         menu.removeAllItems()
 
+        if !model.showsDashboard {
+            menu.addItem(ActionItem("Enable Dashboard") { [weak self] in
+                self?.model.showsDashboard = true
+                DispatchQueue.main.async { self?.showDashboard() }
+            })
+            menu.addItem(.separator())
+        }
         if !model.hasAccess {
             menu.addItem(ActionItem("Allow Windows and Mouse…") { [model] in model.askForAccess() })
             menu.addItem(.separator())

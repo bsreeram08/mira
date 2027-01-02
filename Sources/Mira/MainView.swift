@@ -2,48 +2,87 @@ import Combine
 import LayoutCore
 import SwiftUI
 
+enum SettingsSection: String, CaseIterable {
+    case windows = "Windows", mouse = "Mouse", displays = "Displays", files = "Files"
+    case dictation = "Dictation", menuBar = "Menu Bar", general = "General"
+
+    var symbol: (name: String, color: Color) {
+        switch self {
+        case .windows: return ("rectangle.split.2x1", .blue)
+        case .mouse: return ("computermouse.fill", .purple)
+        case .displays: return ("display", .indigo)
+        case .files: return ("folder.fill", .orange)
+        case .dictation: return ("waveform", .pink)
+        case .menuBar: return ("menubar.rectangle", .teal)
+        case .general: return ("gearshape.fill", .gray)
+        }
+    }
+}
+
 struct MainView: View {
     @ObservedObject var model: Model
-    @State var tab = "Windows"
     @State private var newName = ""
     private let clock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        VStack(spacing: 0) {
-            Picker("Section", selection: $tab) {
-                ForEach(["Windows", "Mouse", "Displays", "Files", "Dictation", "General"], id: \.self) { Text($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding([.horizontal, .top], 20)
-
-            Form {
-                if !model.hasAccess { access }
-                switch tab {
-                case "Mouse": mouse
-                case "Displays": displays
-                case "Files": files
-                case "Dictation": DictationSettings(dictation: model.dictation)
-                case "General": general
-                default: windows
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 38, height: 38)
+                    Text("Mira").font(.title2.bold())
                 }
+                .padding(.leading, 14).padding(.top, 16)
+                List(SettingsSection.allCases, id: \.self, selection: $model.section) { item in
+                    HStack(spacing: 9) {
+                        Image(systemName: item.symbol.name)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 23, height: 23)
+                            .background(item.symbol.color.gradient, in: RoundedRectangle(cornerRadius: 6))
+                        Text(item.rawValue).font(.body)
+                    }
+                    .padding(.vertical, 4)
+                }
+                .listStyle(.sidebar)
             }
-            .formStyle(.grouped)
+            .frame(width: 176)
+            .background(.regularMaterial)
+            Divider()
+
+            VStack(alignment: .leading, spacing: 0) {
+                Text(model.section.rawValue).font(.title.bold())
+                    .padding(.top, 20).padding(.horizontal, 22)
+                Form {
+                    if !model.hasAccess && [.windows, .mouse, .dictation, .menuBar].contains(model.section) { access }
+                    switch model.section {
+                    case .windows: windows
+                    case .mouse: mouse
+                    case .displays: displays
+                    case .files: files
+                    case .dictation: DictationSettings(dictation: model.dictation)
+                    case .menuBar: MenuBarSettings(model: model, icons: model.menuApps)
+                    case .general: general
+                    }
+                }
+                .formStyle(.grouped)
+                .scrollContentBackground(.hidden)
+                .id(model.section)
+            }
         }
-        .frame(width: 520, height: 640)
+        .frame(width: 726, height: 572)
         .onReceive(clock) { _ in model.refresh() }
     }
 
     private var access: some View {
         Section {
             HStack {
-                Label("Mira needs permission for windows, mouse and dictation.", systemImage: "lock")
+                Label("Allow Mira to control other apps.", systemImage: "lock")
                 Spacer()
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) }
                 Button("Allow…") { model.askForAccess() }
             }
         } footer: {
-            Text("Everything else works without it. The mouse needs Override System Protections, not Choose Apps.")
+            Text("Windows, mouse, dictation and menu bar apps need permission. Choose Override System Protections for mouse and menu bar access.")
         }
     }
 
@@ -52,11 +91,19 @@ struct MainView: View {
             ForEach(Shortcut.all) { shortcut in
                 HStack {
                     VStack(alignment: .leading) {
-                        Text(shortcut.title)
-                        Text("Again: \(shortcut.again)").font(.caption).foregroundStyle(.secondary)
+                        Text(shortcut.title).fontWeight(.medium)
+                        Text("Press again · \(shortcut.again)").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Text(model.modifiers + shortcut.label).monospaced().foregroundStyle(.secondary)
+                    HStack(spacing: 4) {
+                        ForEach(Array(model.modifiers + shortcut.label), id: \.self) { key in
+                            Text(String(key)).font(.system(size: 14, weight: .medium, design: .rounded))
+                                .frame(width: 26, height: 24)
+                                .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                        }
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(model.modifiers + shortcut.label)
                 }
             }
             Picker("Shortcut keys", selection: $model.commandShift) {
@@ -231,7 +278,6 @@ struct MainView: View {
         }
         Section {
             Toggle("Keep this Mac awake", isOn: Binding(get: { model.keepsAwake }, set: model.setKeepsAwake))
-            Toggle("Show in the menu bar", isOn: $model.showsMenuBarIcon)
             Toggle("Open at login", isOn: Binding(get: { model.opensAtLogin }, set: model.setOpensAtLogin))
             HStack {
                 Text("Closing this window keeps Mira running.").foregroundStyle(.secondary)
@@ -239,6 +285,42 @@ struct MainView: View {
                 Button("Show Log") { NSWorkspace.shared.activateFileViewerSelecting([logFile]) }
                 Button("Quit Mira") { NSApp.terminate(nil) }
             }
+        }
+    }
+}
+
+private struct MenuBarSettings: View {
+    @ObservedObject var model: Model
+    @ObservedObject var icons: MenuApps
+
+    var body: some View {
+        Section {
+            Toggle("Show Mira in the menu bar", isOn: $model.showsMenuBarIcon)
+            if model.showsMenuBarIcon {
+                Toggle("Open dashboard on click", isOn: $model.showsDashboard)
+                if model.showsDashboard {
+                    if #available(macOS 27, *) {
+                        Toggle("Group app icons under Mira",
+                               isOn: Binding(get: { icons.grouping }, set: icons.setGrouping))
+                            .disabled(!model.hasAccess && !icons.grouping)
+                    }
+                }
+            }
+            if icons.needsRestore { Button("Restore Menu Bar Icons…") { icons.retryRestore() } }
+        } footer: {
+            VStack(alignment: .leading, spacing: 4) {
+                if let message = icons.message { Text(message).foregroundStyle(.orange) }
+                if model.showsMenuBarIcon && model.showsDashboard {
+                    Text("Right-click Mira for the usual controls. The dashboard shows app menus and live Mac stats.")
+                    if #available(macOS 27, *) {
+                        Text("Grouping changes other apps’ menu bar switches while Mira runs. Turn it off or quit Mira to restore them.")
+                    }
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        Section("Dashboard preview") {
+            StatsGrid()
         }
     }
 }

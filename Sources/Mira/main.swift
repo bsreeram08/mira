@@ -16,8 +16,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             && event?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue
                 == OSType(keyAELaunchedAsLogInItem)
         model.start()
-        iconSetting = model.$showsMenuBarIcon.sink { [weak self] in self?.menuBar.show($0) }
+        iconSetting = model.$showsMenuBarIcon.combineLatest(model.$showsDashboard).sink { [weak self] visible, dashboard in
+            self?.menuBar.show(visible, dashboard: dashboard)
+            self?.model.menuApps.start(enabled: visible && dashboard)
+        }
         if !atLogin { showWindow() }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        model.menuApps.stop(quitting: true)
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
